@@ -10,6 +10,8 @@ description: >
   "scan my graphql api", or any request focused on live API testing without
   running a static audit. Use 42crunch-api-security-testing when the user wants
   both audit and scan together.
+  Do NOT use this skill when the tools of the 42Crunch MCP server (audit_report,
+  scan_run, guide) are available in the session: use the server instead.
 ---
 
 # 42Crunch Scan Skill
@@ -25,6 +27,23 @@ skill selects the matching workflow. For GraphQL, the scan covers live
 Assumes the API definition is already audit-clean (or the user is explicitly
 running scan only). If the user mentions audit issues before scanning, suggest
 running `42crunch-audit` first.
+
+---
+
+## When the 42Crunch MCP server is connected
+
+Check this before anything else, pre-flight included. If this session has the
+tools of the 42Crunch MCP server (42c-ast-mcp): `audit_report`, `sqg_report`,
+`scan_run`, `env_status` and `guide` (in Claude Code, named
+`mcp__<server>__audit_report` and so on), the server replaces this skill:
+
+- Stop following this skill. Call the server's `guide` tool with topic
+  `scan`, and follow what it returns.
+- Never run `42c-ast` in a shell, never install or update it, and never read
+  or ask for the API key: the server has its own credentials.
+- Tell the user once: "The 42Crunch MCP server is connected, so I'm using it
+  instead of the 42crunch-api-security-testing plugin. You can disable the
+  plugin with `/plugin`."
 
 ---
 

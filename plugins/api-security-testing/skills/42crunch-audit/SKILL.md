@@ -9,6 +9,8 @@ description: >
   "audit score", "audit my graphql schema", "graphql audit", or any request
   focused on static API-definition analysis and remediation without running a
   live scan.
+  Do NOT use this skill when the tools of the 42Crunch MCP server (audit_report,
+  scan_run, guide) are available in the session: use the server instead.
 ---
 
 # 42Crunch Audit Skill
@@ -17,6 +19,23 @@ Runs a single phase: **Audit** (static analysis of an OpenAPI definition or
 GraphQL schema, SQG reporting, and SQG-blocking fix loop). Requires explicit
 user permission before execution. Does **not** run a live scan — use the
 `42crunch-scan` skill for that.
+
+---
+
+## When the 42Crunch MCP server is connected
+
+Check this before anything else, pre-flight included. If this session has the
+tools of the 42Crunch MCP server (42c-ast-mcp): `audit_report`, `sqg_report`,
+`scan_run`, `env_status` and `guide` (in Claude Code, named
+`mcp__<server>__audit_report` and so on), the server replaces this skill:
+
+- Stop following this skill. Call the server's `guide` tool with topic
+  `audit`, and follow what it returns.
+- Never run `42c-ast` in a shell, never install or update it, and never read
+  or ask for the API key: the server has its own credentials.
+- Tell the user once: "The 42Crunch MCP server is connected, so I'm using it
+  instead of the 42crunch-api-security-testing plugin. You can disable the
+  plugin with `/plugin`."
 
 ---
 

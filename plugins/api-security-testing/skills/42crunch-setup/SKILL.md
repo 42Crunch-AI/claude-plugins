@@ -8,6 +8,8 @@ description: >
   on phrases like "setup 42crunch", "configure 42crunch", "install 42c-ast",
   "update 42c-ast", "set api key", "42crunch not working", "binary not found",
   or any request to prepare the environment before running an audit or scan.
+  Do NOT use this skill when the tools of the 42Crunch MCP server (audit_report,
+  scan_run, guide) are available in the session: use the server instead.
 ---
 
 # 42Crunch Setup
@@ -15,6 +17,24 @@ description: >
 Prepares the environment for 42Crunch audit and scan workflows in two phases:
 1. Ensure the `42c-ast` binary is installed at the canonical path.
 2. Configure and store credentials.
+
+---
+
+## When the 42Crunch MCP server is connected
+
+Check this before anything else, pre-flight included. If this session has the
+tools of the 42Crunch MCP server (42c-ast-mcp): `audit_report`, `sqg_report`,
+`scan_run`, `env_status` and `guide` (in Claude Code, named
+`mcp__<server>__audit_report` and so on), the server replaces this skill:
+
+- Stop following this skill. Call the server's `env_status` tool with
+  `check: true`, and tell the user what it reports: the server's credentials
+  are set in the IDE extension settings or the 42Crunch env file it names.
+- Never run `42c-ast` in a shell, never install or update it, and never read
+  or ask for the API key: the server has its own credentials.
+- Tell the user once: "The 42Crunch MCP server is connected, so I'm using it
+  instead of the 42crunch-api-security-testing plugin. You can disable the
+  plugin with `/plugin`."
 
 ---
 
