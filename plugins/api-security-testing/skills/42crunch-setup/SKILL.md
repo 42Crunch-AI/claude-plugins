@@ -8,8 +8,9 @@ description: >
   on phrases like "setup 42crunch", "configure 42crunch", "install 42c-ast",
   "update 42c-ast", "set api key", "42crunch not working", "binary not found",
   or any request to prepare the environment before running an audit or scan.
-  Do NOT use this skill when the tools of the 42Crunch MCP server (audit_report,
-  scan_run, guide) are available in the session: use the server instead.
+  If the tools of the 42Crunch MCP server (audit_report, scan_run, guide) are
+  also available, this skill's first section decides which to use: the server
+  for Platform credentials, this skill for token plans.
 ---
 
 # 42Crunch Setup
@@ -25,7 +26,26 @@ Prepares the environment for 42Crunch audit and scan workflows in two phases:
 Check this before anything else, pre-flight included. If this session has the
 tools of the 42Crunch MCP server (42c-ast-mcp): `audit_report`, `sqg_report`,
 `scan_run`, `env_status` and `guide` (in Claude Code, named
-`mcp__<server>__audit_report` and so on), the server replaces this skill:
+`mcp__<server>__audit_report` and so on), first find out whether the server can
+run. It works only with Platform credentials (Team 10, Team 25, Enterprise);
+token plans (Starter, Individual, Individual Pro) need this plugin.
+
+1. Call the server's `env_status` tool, without `check`. If its `tokenSource`
+   is anything other than `missing`, the server has Platform credentials: hand
+   over to it (below).
+2. Otherwise, run only the credential check of Step 2 in
+   `../../references/pre-flight.md`, which never reads the token:
+   - `MODE=token` or `MODE=token_limit`: keep using this skill, from the Entry
+     Point. Don't call the server's tools, and don't suggest disabling the
+     plugin: a token plan needs it.
+   - `MODE=none`: ask the user whether they have a Platform account (Team 10,
+     Team 25, Enterprise) or a token plan (Starter, Individual, Individual Pro).
+     Platform: hand over to the server. Token plan: keep using this skill, from
+     the Entry Point, and don't suggest disabling the plugin.
+   - Any other mode: hand over to the server; its `env_status` says what is
+     missing.
+
+To hand over:
 
 - Stop following this skill. Call the server's `env_status` tool with
   `check: true`, and tell the user what it reports: the server's credentials
