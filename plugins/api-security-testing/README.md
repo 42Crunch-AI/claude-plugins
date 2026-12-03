@@ -40,6 +40,21 @@ Install the `42crunch-api-security-testing` plugin:
 claude plugin install 42crunch-api-security-testing@42crunch-marketplace
 ```
 
+## Using with the 42Crunch MCP server
+
+The 42Crunch MCP server (42c-ast-mcp) brings the same audit, scan and fix
+workflows to any MCP client, with its own credentials. It works only with a
+Platform account (Team 10, Team 25, Enterprise).
+
+- **Platform account:** use one or the other. When both are installed, disable
+  this plugin (`/plugin`, or
+  `claude plugin disable 42crunch-api-security-testing@42crunch-marketplace`).
+  If the plugin is still enabled, its audit, scan and setup skills hand over to
+  the server's tools instead of running `42c-ast` themselves.
+- **Token plan (Starter, Individual, Individual Pro):** keep this plugin
+  enabled. Its skills check whether the server has Platform credentials, and
+  carry on in Token mode when it doesn't.
+
 ## Quick Start
 
 1. **Install the plugin** — add this marketplace to Claude Code.
