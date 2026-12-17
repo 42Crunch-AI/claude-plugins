@@ -32,7 +32,96 @@ endpoint the codebase analysis missed.
 
 ---
 
+## Invocation Modes
+
+This skill runs in one of two modes.
+
+### Interactive mode (default)
+
+Used whenever a person invokes the skill directly in conversation with no
+source location supplied by a wrapper script. Follow
+[Entry Point](#entry-point) below, which asks about sources one at a time
+via `AskUserQuestion`.
+
+### Non-interactive mode (wrapper script)
+
+Used when the skill is invoked by an automated wrapper script that passes a
+**source location** as its argument — either:
+
+- a **GitHub repository URL**, e.g. `https://github.com/<org>/<repo>`,
+  optionally with a `/tree/<branch>/<path>` suffix, or
+- a **local filesystem path** (absolute, or relative to the current working
+  directory) to a directory that already exists on disk.
+
+Recognize this mode whenever the invocation argument is (or contains) one of
+these — a GitHub URL or an existing local path — rather than a free-form
+request typed by a person.
+
+In this mode:
+
+- **Never call `AskUserQuestion`.** Every decision that would normally be a
+  question — which sources to use, which collection or environment to pick,
+  where to write the output, whether to overwrite an existing file — is made
+  automatically per the rules below and simply recorded in the final report.
+- Skip [Entry Point](#entry-point) entirely and run
+  [Non-Interactive Source Resolution](#non-interactive-source-resolution)
+  instead. From there, continue into [Codebase Analysis](#codebase-analysis)
+  and (if a collection was auto-detected) the matching collection section,
+  exactly as in interactive mode.
+- **Log progress at each stage** per
+  [Progress Logging](#progress-logging-non-interactive-mode-only) below, so
+  whoever is watching the wrapper script's output knows what stage the run
+  is on.
+
+### Progress Logging (non-interactive mode only)
+
+*Interactive mode does not emit these lines — skip this subsection entirely
+when a person invoked the skill directly.*
+
+In non-interactive mode, emit a short progress line as a standalone text
+message at the **start** of each stage below, before doing that stage's
+work. Use exactly this format, one line per message, no extra prose:
+
+```
+[generate-oas] [<n>/8] <Stage name> — <detail>
+```
+
+| # | Stage name | Emit when | Detail to include |
+|---|---|---|---|
+| 1 | Resolving source | Entering N1 | The GitHub URL (and branch/subdir) being cloned, or the local path being used |
+| 2 | Detecting collections | Entering N2 | After the search: the Postman/Insomnia file(s) selected, or `none found` |
+| 3 | Planning output | Entering N3/N4 | Mode (`codebase only` / `codebase + Postman` / `codebase + Insomnia`) and output path (note if `openapi.generated.json` due to a collision) |
+| 4 | Analyzing codebase | Entering C1 | After C1–C2: detected framework and number of route files found |
+| 5 | Analyzing collection | Entering P1 or I0 | Collection format/version and number of requests; if no collection, emit `skipped — no collection` |
+| 6 | Merging models | Entering the merge step | Matched / codebase-only / collection-only operation counts; if no collection, emit `skipped — codebase only` |
+| 7 | Synthesizing spec | Entering Synthesize the Specification | Number of paths, operations and schemas being built |
+| 8 | Writing and validating | Entering Write the File and Self-Review | Output path; then one further line `[generate-oas] [8/8] Self-review — <N> issues fixed` once the checklist is done |
+
+Additional lines:
+
+- **Long stages** (4 and 5 on large inputs) may emit intermediate lines in
+  the same format with the same stage number, e.g.
+  `[generate-oas] [4/8] Analyzing codebase — extracted 24/58 routes`. Keep
+  these to at most one every few files — progress, not a transcript.
+- **Cleanup** (GitHub source only), after the file is written:
+  `[generate-oas] Cleanup — removed temporary clone <tmp-dir>`.
+- **Completion**, immediately before the final report:
+  `[generate-oas] Done — wrote <output path>`.
+- **Failure** (any N1 or N5 stop): emit
+  `[generate-oas] FAILED at [<n>/8] <Stage name> — <reason>` before the
+  plain-language failure report, so the wrapper's log shows where the run
+  stopped.
+
+These lines are informational only: they never ask anything, never wait for
+input, and never replace the final report.
+
+---
+
 ## Entry Point
+
+*(Interactive mode only. If this invocation carries a GitHub repository URL
+or local path from a wrapper script, skip this section and go to
+[Non-Interactive Source Resolution](#non-interactive-source-resolution).)*
 
 Ask about sources **one at a time**, codebase first, in this order.
 
@@ -97,6 +186,113 @@ If **Insomnia**, **call `AskUserQuestion` twice, as two separate calls**:
 
 Never overwrite an existing OAS file without first reading it and confirming
 intent with the user (unless it is clearly a scaffold or stub).
+
+---
+
+## Non-Interactive Source Resolution
+
+Only entered from the [wrapper-script invocation mode](#non-interactive-mode-wrapper-script).
+No `AskUserQuestion` calls happen anywhere in this section or in anything it
+leads into.
+
+### N1 — Resolve the codebase root
+
+Determine which kind of argument was supplied and resolve a **codebase
+root** directory from it:
+
+- **GitHub repository URL** — parse it to extract the org/repo, and an
+  optional branch and subdirectory from a `/tree/<branch>/<path>` suffix.
+  Shallow-clone it into a temporary directory outside the workspace (e.g.
+  `git clone --depth 1 [--branch <branch>] <url> <tmp-dir>`, using the OS
+  temp location — never the workspace). If the URL pointed at a
+  subdirectory, the codebase root is that subdirectory inside the clone;
+  otherwise it's the clone's repo root. If the clone fails (private repo
+  without access, bad URL, network error), stop and report the failure —
+  do not fall back to asking the user for a local path, that question
+  belongs only to interactive mode.
+- **Local filesystem path** — resolve it to an absolute path (relative to
+  the current working directory if not already absolute). If it doesn't
+  exist or isn't a directory, stop and report the failure. Use it directly
+  as the codebase root — no copying, cloning, or temp directory involved.
+
+Either way, this codebase root feeds [Codebase Analysis](#codebase-analysis)
+(C1–C6) exactly as a codebase path supplied interactively would.
+
+### N2 — Auto-detect Postman/Insomnia collections
+
+Search the resolved codebase root (excluding `.git`, `node_modules`,
+`vendor`, `dist`, `build`) for candidate files, without asking the user
+whether any exist:
+
+- **Postman collection** — filenames matching `*.postman_collection.json`,
+  or any `.json` file whose top-level `info.schema` contains
+  `postman-collection`. Commonly under `postman/`, `docs/`, `collections/`,
+  or the codebase root.
+- **Postman environment** — filenames matching `*.postman_environment.json`,
+  or JSON with `_postman_variable_scope: "environment"`.
+- **Insomnia export** — filenames containing `insomnia` with a `.json`,
+  `.yaml`, or `.yml` extension, or files with top-level `_type: "export"` +
+  `__export_format` (v4) or `type: "collection.insomnia.rest/5.0"` (v5).
+- **Insomnia environment** — a separate export with top-level
+  `_type: "environment"` (v4) or `type: "environment.insomnia.rest/5.0"`
+  (v5), if the main export doesn't already embed the environment(s).
+
+Resolution rules (apply automatically, no question asked):
+- **Multiple candidates of the same kind** — prefer the one at the codebase
+  root, then the one with the most requests; note the alternatives skipped
+  in the final report.
+- **Both Postman and Insomnia present** — prefer Postman (richer example
+  data from saved responses); note the Insomnia file was skipped and why.
+- **Insomnia collection with multiple sub-environments and no signal for
+  which is default** — use the base environment (or, if there is no
+  explicit base, the first sub-environment); note the choice made instead
+  of asking (this replaces the sub-environment question in I6).
+- **None found** — proceed with [Codebase Analysis](#codebase-analysis)
+  alone; this is expected, not an error, and needs no note beyond the usual
+  report format.
+
+### N3 — Resolve the mode and output path
+
+Apply the same branching as [Resolve the mode](#3-resolve-the-mode), using
+whatever N1/N2 found (a codebase is always present in this mode, since the
+wrapper script supplied either a GitHub repo or a local path, so the
+"collection only" branch never applies here).
+
+Output path is always `openapi.json` at the resolved codebase root (or the
+resolved subdirectory root) — never asked. If a file already exists there:
+read it first, then decide automatically:
+- Clearly a stub/scaffold (e.g. near-empty `paths`) → overwrite it.
+- Otherwise → write to `openapi.generated.json` instead and flag the
+  collision in the final report so the user can review and merge manually.
+
+### N4 — Announce and proceed
+
+Log a one-line plan as the stage 3 progress line (see
+[Progress Logging](#progress-logging-non-interactive-mode-only)), e.g.:
+> "Cloned `<org>/<repo>` at `<ref>`" (GitHub URL source) or "Using local
+> codebase at `<path>`" (local-path source); "analyzing as a `<framework>`
+> API [and enriching it with the detected Postman/Insomnia collection at
+> `<path>`]; writing to `<output path>`."
+
+Then continue directly at [Codebase Analysis](#codebase-analysis) (and the
+matching collection section, if one was detected) — no further prompts
+before the final report.
+
+### N5 — If something blocks progress, stop and report — never ask
+
+If any step from here through [Write the File and Self-Review](#write-the-file-and-self-review)
+cannot be completed as prescribed — a tool-permission denial prevents
+reading the codebase or collection files, a path becomes unreadable
+mid-run, or an ambiguity has no rule above to resolve it automatically —
+do **not** fall back to a free-text question asking the user for a
+preference, and do not partially proceed on an unstated assumption. Stop
+immediately, emit the `FAILED at [<n>/8]` progress line, and report plainly what was attempted and what blocked it (e.g.
+"could not read `<path>` — permission denied; re-run with the source
+directory added via `--add-dir` and a permission mode that doesn't prompt,
+such as `--permission-mode bypassPermissions`"), the same way a clone
+failure is handled in N1. This keeps the mode's contract intact: either it
+finishes the file with only auto-resolved decisions, or it stops and says
+why — it never quietly turns into an interactive prompt.
 
 ---
 
@@ -725,6 +921,17 @@ Coverage notes:
   - <any assumptions made that the user should verify>
 ```
 
+**Non-interactive (wrapper-script) mode additions:** also report the
+resolved source in N1 — the repository URL and ref/subdirectory cloned, or
+the local path used directly; which Postman/Insomnia collection (if any)
+was auto-detected in N2 and its path within the codebase; any alternative
+collections/environments that were skipped and why; whether the
+sub-environment choice in N2 was ambiguous and which one was used; and
+whether the output collided with an existing file, resulting in
+`openapi.generated.json` instead of `openapi.json` (N3). These replace the
+questions that would otherwise have surfaced this information
+interactively.
+
 ---
 
 ## Framework-Specific Notes (codebase source)
@@ -871,6 +1078,14 @@ Coverage notes:
   ad-hoc parser/validator files). Prefer one-shot shell commands or OS temp
   locations outside the repo. If a temporary file is unavoidable, delete it
   in the same run and call out the cleanup in the report.
+- **Non-interactive mode's cloned repository** (see
+  [Non-Interactive Source Resolution](#non-interactive-source-resolution))
+  lives in an OS temp directory, never inside the workspace, when the
+  source was a GitHub URL. Delete it after the output file is written and
+  confirmed, and note the cleanup in the report. When the source was
+  instead a local filesystem path, nothing was cloned or copied — leave
+  that directory untouched (aside from writing the output file into it) and
+  skip the cleanup note.
 - **Prefer `$ref`** over inline schemas for any object used more than once.
 - **Use OAS 3.0.x** (e.g. `"3.0.3"`), not 2.0 (Swagger) or 3.1, unless the
   user explicitly requests otherwise.
